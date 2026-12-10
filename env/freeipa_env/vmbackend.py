@@ -35,6 +35,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -102,10 +103,32 @@ SSH_OPTS = [
     '-o', 'ServerAliveCountMax=4',
 ]
 
+# ssh multiplexing: one long-lived master connection per VM target, so the
+# many short ssh invocations (wait_ready polling, bootstrapping, guest
+# setup, external-mode host checks) reuse an authenticated channel
+# instead of a full handshake each time. The socket dir is shared by
+# concurrent runs: %C hashes user/host/port, and ssh itself replaces a
+# stale socket (crashed control node). ControlPersist bounds the
+# master's life after the last client exits; terminate() closes it
+# explicitly.
+
+
+def mux_dir():
+    return os.path.join(tempfile.gettempdir(),
+                        f'freeipa-env-ssh-mux-{os.getuid()}')
+
+
+def _mux_opts():
+    d = mux_dir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return ['-o', 'ControlMaster=auto',
+            '-o', f'ControlPath={os.path.join(d, "%C")}',
+            '-o', 'ControlPersist=10m']
+
 
 def _ssh_command(handle: VMHandle):
     """The ssh argv without the target; shared by ssh and rsync."""
-    args = ['ssh'] + SSH_OPTS
+    args = ['ssh'] + SSH_OPTS + _mux_opts()
     if handle.meta.get('ephemeral_hostkey'):
         # per-VM host keys on reused localhost ports: don't pin them
         args += ['-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
@@ -118,6 +141,13 @@ def _ssh_command(handle: VMHandle):
 
 def _ssh_prefix(handle: VMHandle):
     return _ssh_command(handle) + [handle.target]
+
+
+def close_master(handle: VMHandle):
+    """Shut down the multiplexing master for this VM target, if any."""
+    subprocess.run(_ssh_prefix(handle) + ['-O', 'exit'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=False)
 
 
 def ssh_run(handle: VMHandle, cmd: str, check: bool = False,
