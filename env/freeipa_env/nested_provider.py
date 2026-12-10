@@ -37,7 +37,7 @@ from . import guest_settings, paths, samba_ad
 from .envspec import EnvSpec
 from .external_provider import ExternalProvider
 from .vmbackend import (VMHandle, make_backend, rsync_from, rsync_to,
-                        ssh_run)
+                        ssh_run, close_master as vmbackend_close_master)
 
 
 class NestedProvider:
@@ -344,6 +344,7 @@ class NestedProvider:
             ok = self._down_podman(collect)
         for v in self._vms:
             try:
+                vmbackend_close_master(v)
                 self.backend.terminate(v)
             except Exception as e:          # noqa: BLE001
                 print(f'== terminate {v.target} failed: {e}')
