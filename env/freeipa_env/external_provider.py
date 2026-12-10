@@ -247,62 +247,65 @@ class ExternalProvider:
 
     def down(self, collect=True):
         if collect:
-            dest = os.path.join(self.logdir, 'collected')
-            os.makedirs(dest, exist_ok=True)
-            for h in self.spec.hosts:
-                host_dir = os.path.join(dest, h.name)
-                os.makedirs(host_dir, exist_ok=True)
-                tarball = os.path.join(host_dir, f'{h.name}-logs.tar.gz')
-                tmp = tarball + '.partial'
-                try:
-                    cmd = self._ssh_args(h) + [
-                        '-T', self._DAEMON_LOG_TAR.format(n=h.name)]
-                    with open(tmp, 'wb') as f:
-                        subprocess.run(cmd, stdout=f,
-                                       stderr=subprocess.DEVNULL,
-                                       timeout=300)
-                    if os.path.getsize(tmp) > 0:
-                        os.replace(tmp, tarball)
-                    else:
-                        os.unlink(tmp)
-                        print(f'   {h.name}: no logs collected')
-                except (ExternalError, subprocess.TimeoutExpired) as e:
-                    print(f'   {h.name}: log collection skipped ({e})')
-                    if os.path.exists(tmp):
-                        os.unlink(tmp)
-            # the framework collects every host's per-test logs into the
-            # controller's $IPA_TESTS_LOGSDIR (=/root/ipa-env/logs); fetch
-            # that tree once from the master so the `per-test` category and
-            # the HTML report can surface it (the daemon tarballs above do
-            # not include it).
-            ctrl = self.spec.master
-            host_dir = os.path.join(dest, ctrl.name)
+            self._down_collect()
+
+    def _down_collect(self):
+        dest = os.path.join(self.logdir, 'collected')
+        os.makedirs(dest, exist_ok=True)
+        for h in self.spec.hosts:
+            host_dir = os.path.join(dest, h.name)
             os.makedirs(host_dir, exist_ok=True)
-            tree = os.path.join(host_dir, 'ipa-env')
-            tmp = tree + '.partial'
+            tarball = os.path.join(host_dir, f'{h.name}-logs.tar.gz')
+            tmp = tarball + '.partial'
             try:
-                cmd = self._ssh_args(ctrl) + ['-T',
-                    'tar --ignore-failed-read -czf - -C /root ipa-env nosetests.xml '
-                    '2>/dev/null']
+                cmd = self._ssh_args(h) + [
+                    '-T', self._DAEMON_LOG_TAR.format(n=h.name)]
                 with open(tmp, 'wb') as f:
                     subprocess.run(cmd, stdout=f,
-                                   stderr=subprocess.DEVNULL, timeout=600)
+                                   stderr=subprocess.DEVNULL,
+                                   timeout=300)
                 if os.path.getsize(tmp) > 0:
-                    with tarfile.open(tmp, 'r:gz') as tf:
-                        try:
-                            tf.extractall(host_dir, filter='data')
-                        except TypeError:      # older python, no filter kw
-                            tf.extractall(host_dir)
-                    print(f'== {ctrl.name}: per-test framework logs -> {tree}')
+                    os.replace(tmp, tarball)
                 else:
-                    print(f'   {ctrl.name}: no per-test framework logs '
-                          f'(/root/ipa-env absent or empty)')
-            except (ExternalError, subprocess.TimeoutExpired, OSError,
-                    tarfile.TarError) as e:
-                print(f'   {ctrl.name}: per-test log fetch skipped ({e})')
-            finally:
+                    os.unlink(tmp)
+                    print(f'   {h.name}: no logs collected')
+            except (ExternalError, subprocess.TimeoutExpired) as e:
+                print(f'   {h.name}: log collection skipped ({e})')
                 if os.path.exists(tmp):
                     os.unlink(tmp)
+        # the framework collects every host's per-test logs into the
+        # controller's $IPA_TESTS_LOGSDIR (=/root/ipa-env/logs); fetch
+        # that tree once from the master so the `per-test` category and
+        # the HTML report can surface it (the daemon tarballs above do
+        # not include it).
+        ctrl = self.spec.master
+        host_dir = os.path.join(dest, ctrl.name)
+        os.makedirs(host_dir, exist_ok=True)
+        tree = os.path.join(host_dir, 'ipa-env')
+        tmp = tree + '.partial'
+        try:
+            cmd = self._ssh_args(ctrl) + ['-T',
+                'tar --ignore-failed-read -czf - -C /root ipa-env nosetests.xml '
+                '2>/dev/null']
+            with open(tmp, 'wb') as f:
+                subprocess.run(cmd, stdout=f,
+                               stderr=subprocess.DEVNULL, timeout=600)
+            if os.path.getsize(tmp) > 0:
+                with tarfile.open(tmp, 'r:gz') as tf:
+                    try:
+                        tf.extractall(host_dir, filter='data')
+                    except TypeError:      # older python, no filter kw
+                        tf.extractall(host_dir)
+                print(f'== {ctrl.name}: per-test framework logs -> {tree}')
+            else:
+                print(f'   {ctrl.name}: no per-test framework logs '
+                      f'(/root/ipa-env absent or empty)')
+        except (ExternalError, subprocess.TimeoutExpired, OSError,
+                tarfile.TarError) as e:
+            print(f'   {ctrl.name}: per-test log fetch skipped ({e})')
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
         print(f'== environment {self.spec.name}: logs collected, '
               f'hosts left running (external)')
 
