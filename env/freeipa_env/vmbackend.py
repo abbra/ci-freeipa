@@ -118,12 +118,19 @@ def mux_dir():
                         f'freeipa-env-ssh-mux-{os.getuid()}')
 
 
-def _mux_opts():
+def mux_options():
+    """The multiplexing directives as 'Key Value' pairs, in ssh config-file
+    syntax; _mux_opts() renders the command-line form for scp/ssh/rsync and
+    the external provider writes the pairs verbatim into its ssh_config."""
     d = mux_dir()
     os.makedirs(d, mode=0o700, exist_ok=True)
-    return ['-o', 'ControlMaster=auto',
-            '-o', f'ControlPath={os.path.join(d, "%C")}',
-            '-o', 'ControlPersist=10m']
+    return ['ControlMaster auto',
+            f'ControlPath {os.path.join(d, "%C")}',
+            'ControlPersist 10m']
+
+
+def _mux_opts():
+    return [x for opt in mux_options() for x in ('-o', opt)]
 
 
 def _ssh_command(handle: VMHandle):

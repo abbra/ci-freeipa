@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tarfile
 
-from .vmbackend import mux_dir
+from .vmbackend import mux_options
 
 CHECK_PORTS = [22, 53, 88, 389, 636]
 
@@ -77,9 +77,7 @@ class ExternalProvider:
                 # short ssh calls per VM; one master per VM lets each
                 # skip the full handshake.
                 lines += ['  UserKnownHostsFile /dev/null', '  LogLevel ERROR',
-                          '  ControlMaster auto',
-                          f'  ControlPath {mux_dir()}/%C',
-                          '  ControlPersist 10m']
+                          *(f'  {opt}' for opt in mux_options())]
         with open(self.ssh_config_path(), 'w') as f:
             f.write('\n'.join(lines) + '\n')
         print(f'== ssh config: {self.ssh_config_path()} '
