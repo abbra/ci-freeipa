@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tarfile
 
+from .vmbackend import mux_dir
+
 CHECK_PORTS = [22, 53, 88, 389, 636]
 
 
@@ -71,7 +73,13 @@ class ExternalProvider:
                 # shortcut: a loopback address is a forwarded port to a local
                 # nested VM, whose host keys are regenerated per run and whose
                 # ports get reused; upgrade if loopback hosts gain a stable key.
-                lines += ['  UserKnownHostsFile /dev/null', '  LogLevel ERROR']
+                # Multiplexing: guest setup and log collection issue many
+                # short ssh calls per VM; one master per VM lets each
+                # skip the full handshake.
+                lines += ['  UserKnownHostsFile /dev/null', '  LogLevel ERROR',
+                          '  ControlMaster auto',
+                          f'  ControlPath {mux_dir()}/%C',
+                          '  ControlPersist 10m']
         with open(self.ssh_config_path(), 'w') as f:
             f.write('\n'.join(lines) + '\n')
         print(f'== ssh config: {self.ssh_config_path()} '
@@ -95,6 +103,16 @@ class ExternalProvider:
         if check and proc.returncode:
             raise ExternalError(f'{h.name}: ssh failed: {out[:500]}')
         return proc.returncode, out
+
+    def _close_master(self, h):
+        """Shut down the multiplexing master for host h, if one is up (only
+        loopback hosts -- local nested VMs -- get multiplexing in their
+        generated config)."""
+        if h.address != '127.0.0.1':
+            return
+        subprocess.run(self._ssh_args(h) + ['-O', 'exit'],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
 
     def _check_host(self, h):
         print(f'== {h.name} ({h.address}) [{h.role}]')
@@ -246,8 +264,12 @@ class ExternalProvider:
         '/var/named/data /tmp/freeipa-env-{n}.journal*.log 2>/dev/null')
 
     def down(self, collect=True):
-        if collect:
-            self._down_collect()
+        try:
+            if collect:
+                self._down_collect()
+        finally:
+            for h in self.spec.hosts:
+                self._close_master(h)
 
     def _down_collect(self):
         dest = os.path.join(self.logdir, 'collected')
