@@ -40,6 +40,7 @@ import time
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -118,10 +119,13 @@ def mux_dir():
                         f'freeipa-env-ssh-mux-{os.getuid()}')
 
 
+@lru_cache(maxsize=1)
 def mux_options():
     """The multiplexing directives as 'Key Value' pairs, in ssh config-file
     syntax; _mux_opts() renders the command-line form for scp/ssh/rsync and
-    the external provider writes the pairs verbatim into its ssh_config."""
+    the external provider writes the pairs verbatim into its ssh_config.
+    Cached: the directives are constant, and the socket directory is
+    created exactly once (on first use), not on every ssh invocation."""
     d = mux_dir()
     os.makedirs(d, mode=0o700, exist_ok=True)
     return ['ControlMaster auto',
