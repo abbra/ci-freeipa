@@ -345,6 +345,9 @@ class NestedProvider:
         for v in self._vms:
             try:
                 vmbackend_close_master(v)
+            except Exception as e:          # noqa: BLE001
+                print(f'== close ssh master {v.target} failed: {e}')
+            try:
                 self.backend.terminate(v)
             except Exception as e:          # noqa: BLE001
                 print(f'== terminate {v.target} failed: {e}')
